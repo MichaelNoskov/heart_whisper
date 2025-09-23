@@ -3,6 +3,7 @@ from bleak import BleakClient, BleakScanner, BleakError
 import colorama
 from colorama import Fore
 
+
 class HeartRateMonitor:
     HR_CHARACTERISTIC_UUID = '00002a37-0000-1000-8000-00805f9b34fb'
 
@@ -126,12 +127,10 @@ class HeartRateMonitor:
             except asyncio.CancelledError:
                 pass
 
-    def __aiter__(self):
-        return self
-
-    async def __anext__(self):
-        try:
-            hr = await self._hr_queue.get()
-            return hr
-        except asyncio.CancelledError:
-            raise StopAsyncIteration
+    async def listen_hr(self):
+        while True:
+            try:
+                hr = await self._hr_queue.get()
+                yield hr
+            except asyncio.CancelledError:
+                break
