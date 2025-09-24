@@ -19,9 +19,9 @@ services:
   db:
     image: clickhouse/clickhouse-server:latest
     container_name: "${CLICKHOUSE_HOST}"
-    ports:
-      - "${CLICKHOUSE_HTTP_PORT}:8123"
-      - "${CLICKHOUSE_NATIVE_PORT}:9000"
+    expose:
+      - "${CLICKHOUSE_HTTP_PORT}"
+      - "${CLICKHOUSE_NATIVE_PORT}"
     volumes:
       - ./create_tables.sql:/docker-entrypoint-initdb.d/create_tables.sql
       # - clickhouse_data:/var/lib/clickhouse
