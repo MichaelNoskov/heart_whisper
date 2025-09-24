@@ -1,0 +1,19 @@
+version: '3.9'
+
+services:
+  api:
+    build: ./api
+    expose:
+      - "${BACKEND_PORT}"
+    ports:
+      - "${BACKEND_PORT}:${FASTAPI_PORT}"
+    networks:
+      - heart
+    restart: unless-stopped
+    env_file:
+      - ./api/.env
+
+
+networks:
+  heart:
+    driver: bridge
