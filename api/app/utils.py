@@ -1,29 +1,40 @@
-from clickhouse_driver import Client
+from aioch import Client as AsyncClient
 from config.settings import settings
 from datetime import datetime
 from typing import List, Dict, Any
 
-client = Client(
-    host=settings.CLICKHOUSE_HOST,
-    port=settings.CLICKHOUSE_NATIVE_PORT,
-    user=settings.CLICKHOUSE_USER,
-    password=settings.CLICKHOUSE_PASSWORD,
-    database="default"
-)
+def create_client():
+    """Создать нового клиента для каждого запроса"""
+    return AsyncClient(
+        host=settings.CLICKHOUSE_HOST,
+        port=settings.CLICKHOUSE_NATIVE_PORT,
+        user=settings.CLICKHOUSE_USER,
+        password=settings.CLICKHOUSE_PASSWORD,
+        database="default",
+        connect_timeout=10
+    )
 
+async def execute_query(query, params=None):
+    """Выполнить запрос с новым клиентом"""
+    client = create_client()
+    try:
+        result = await client.execute(query, params or {})
+        return result
+    finally:
+        await client.disconnect()
 
-def save_hr(value: int, time: datetime):
+# Основные функции
+async def save_hr(value: int, time: datetime):
     query = "INSERT INTO hr (event_time, value) VALUES"
-    client.execute(query, [(time, value)])
+    await execute_query(query, [(time, value)])
 
-def save_rr(value: float, time: datetime):
+async def save_rr(value: float, time: datetime):
     query = "INSERT INTO rr (event_time, value) VALUES"
-    client.execute(query, [(time, value)])
+    await execute_query(query, [(time, value)])
 
-def get_hr_data(start: datetime = None, end: datetime = None) -> List[Dict[str, Any]]:
-    """Get HR data with optional time range filtering"""
+async def get_hr_data(start: datetime = None, end: datetime = None) -> List[Dict[str, Any]]:
     query = "SELECT event_time, value FROM hr"
-    params = []
+    params = {}
     
     if start and end:
         query += " WHERE event_time BETWEEN %(start)s AND %(end)s"
@@ -37,7 +48,7 @@ def get_hr_data(start: datetime = None, end: datetime = None) -> List[Dict[str, 
     
     query += " ORDER BY event_time"
     
-    result = client.execute(query, params)
+    result = await execute_query(query, params)
     
     return [
         {
@@ -47,8 +58,7 @@ def get_hr_data(start: datetime = None, end: datetime = None) -> List[Dict[str, 
         for row in result
     ]
 
-def get_hr_stats(start: datetime = None, end: datetime = None) -> Dict[str, Any]:
-    """Get HR statistics (min, max, avg) for time range"""
+async def get_hr_stats(start: datetime = None, end: datetime = None) -> Dict[str, Any]:
     query = """
     SELECT 
         MIN(value) as min_hr,
@@ -69,7 +79,7 @@ def get_hr_stats(start: datetime = None, end: datetime = None) -> Dict[str, Any]
         query += " WHERE event_time <= %(end)s"
         params = {'end': end}
     
-    result = client.execute(query, params)
+    result = await execute_query(query, params)
     
     if result and result[0]:
         return {
@@ -80,10 +90,9 @@ def get_hr_stats(start: datetime = None, end: datetime = None) -> Dict[str, Any]
         }
     return {"min": 0, "max": 0, "average": 0, "count": 0}
 
-def get_rr_data(start: datetime = None, end: datetime = None) -> List[Dict[str, Any]]:
-    """Get RR data with optional time range filtering"""
+async def get_rr_data(start: datetime = None, end: datetime = None) -> List[Dict[str, Any]]:
     query = "SELECT event_time, value FROM rr"
-    params = []
+    params = {}
     
     if start and end:
         query += " WHERE event_time BETWEEN %(start)s AND %(end)s"
@@ -97,7 +106,7 @@ def get_rr_data(start: datetime = None, end: datetime = None) -> List[Dict[str, 
     
     query += " ORDER BY event_time"
     
-    result = client.execute(query, params)
+    result = await execute_query(query, params)
     
     return [
         {
@@ -107,8 +116,7 @@ def get_rr_data(start: datetime = None, end: datetime = None) -> List[Dict[str, 
         for row in result
     ]
 
-def get_rr_stats(start: datetime = None, end: datetime = None) -> Dict[str, Any]:
-    """Get RR statistics (min, max, avg) for time range"""
+async def get_rr_stats(start: datetime = None, end: datetime = None) -> Dict[str, Any]:
     query = """
     SELECT 
         MIN(value) as min_rr,
@@ -129,7 +137,7 @@ def get_rr_stats(start: datetime = None, end: datetime = None) -> Dict[str, Any]
         query += " WHERE event_time <= %(end)s"
         params = {'end': end}
     
-    result = client.execute(query, params)
+    result = await execute_query(query, params)
     
     if result and result[0]:
         return {
@@ -139,3 +147,39 @@ def get_rr_stats(start: datetime = None, end: datetime = None) -> Dict[str, Any]
             "count": result[0][3]
         }
     return {"min": 0, "max": 0, "average": 0, "count": 0}
+
+async def get_latest_hr(limit: int = 10) -> List[Dict[str, Any]]:
+    query = """
+    SELECT event_time, value 
+    FROM hr 
+    ORDER BY event_time DESC 
+    LIMIT %(limit)s
+    """
+    
+    result = await execute_query(query, {'limit': limit})
+    
+    return [
+        {
+            "timestamp": row[0].isoformat() if hasattr(row[0], 'isoformat') else str(row[0]),
+            "value": row[1]
+        }
+        for row in reversed(result)
+    ]
+
+async def get_latest_rr(limit: int = 10) -> List[Dict[str, Any]]:
+    query = """
+    SELECT event_time, value 
+    FROM rr 
+    ORDER BY event_time DESC 
+    LIMIT %(limit)s
+    """
+    
+    result = await execute_query(query, {'limit': limit})
+    
+    return [
+        {
+            "timestamp": row[0].isoformat() if hasattr(row[0], 'isoformat') else str(row[0]),
+            "value": float(row[1])
+        }
+        for row in reversed(result)
+    ]
